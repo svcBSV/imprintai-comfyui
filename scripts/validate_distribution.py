@@ -35,14 +35,22 @@ def main() -> int:
             raise ValueError("published release cannot use publisher guard")
         if not release["registryUrl"]:
             raise ValueError("published release requires registryUrl")
+        if release.get("registrySubmittedStatus") != "NodeVersionStatusActive":
+            raise ValueError("published release must be active in the Registry")
     required = {"imprint_nodes.py", "__init__.py", "README.md", "LICENSE"}
     missing = sorted(path for path in required if not (ROOT / path).is_file())
     if missing:
         raise ValueError(f"missing required files: {missing}")
 
     print(f"Validated {project['name']} {project['version']}")
-    if release["registryStatus"] != "published":
-        print("Registry publication is still pending.")
+    if release.get("registrySubmittedStatus") == "NodeVersionStatusFlagged":
+        print("Registry version is flagged; it is not approved.")
+    elif release.get("registrySubmittedStatus") == "NodeVersionStatusPending":
+        print("Registry publication is pending review.")
+    elif release.get("registrySubmittedStatus") == "NodeVersionStatusActive":
+        print("Registry version is active.")
+    else:
+        print(f"Registry status needs verification: {release['registryStatus']}.")
     return 0
 
 

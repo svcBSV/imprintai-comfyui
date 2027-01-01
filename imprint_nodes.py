@@ -36,7 +36,7 @@ except ImportError:
     PBKDF2HMAC = None
 
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 
 TXID_PATTERN = re.compile(r"^[a-fA-F0-9]{64}$")
 HASH_PATTERN = re.compile(r"^[a-fA-F0-9]{64}$")
@@ -53,6 +53,87 @@ PROMPT_ENVELOPE_MAX_BYTES = 8192
 PROTECTED_PROMPT_METADATA_KEYS = {
     "prompt", "negativePrompt", "positive_prompt", "negative_prompt",
 }
+
+
+# Txpass agent access (optional). The connection object comes from the separate
+# "Txpass" node pack; nothing from that pack is imported here.
+IMPRINT_TXPASS_PRODUCT = "imprintai-api"
+IMPRINT_TXPASS_ORIGIN = "https://imprintai.link"
+
+
+def _txpass_account_steps() -> str:
+    return (
+        f"1. Get your free API key at {IMPRINT_TXPASS_ORIGIN}/apply\n"
+        f"2. Pair your Txpass ID on your Dashboard: {IMPRINT_TXPASS_ORIGIN}/dashboard"
+    )
+
+
+def _require_txpass_account(connection: Any) -> None:
+    """Stop the workflow, with instructions, unless this agent may write.
+
+    The agent must be approved, and its owner must have an Imprint account with
+    an active API key. Raises RuntimeError so ComfyUI shows the message.
+    """
+    if (
+        getattr(connection, "version", None) != 1
+        or getattr(connection, "product", None) != IMPRINT_TXPASS_PRODUCT
+    ):
+        raise RuntimeError(
+            "[Imprint] Set product to imprintai-api on the Txpass Connect Agent node. "
+            "If it already is, update the Txpass and ImprintAI node packs."
+        )
+
+    status = connection.status()
+    state = status.get("state")
+    if state == "pending":
+        raise RuntimeError(
+            "[Imprint] Finish connecting this agent:\n"
+            f"{_txpass_account_steps()}\n"
+            "3. Click Connect on the Txpass - Connect Agent node, then Approve, signing "
+            "in with the same Txpass ID\n"
+            f"   (or open {status.get('approval_url')} , code {status.get('user_code')})\n"
+            "4. Queue the workflow again\n"
+            f"Full steps: {IMPRINT_TXPASS_ORIGIN}/docs#agent-flow"
+        )
+    if state != "ready":
+        raise RuntimeError(
+            f"[Imprint] Txpass agent is not connected. {status.get('message', '')} "
+            "Queue the workflow again."
+        )
+
+    try:
+        response = connection.request(
+            "GET", f"{IMPRINT_TXPASS_ORIGIN}/api/agent/account", timeout=30
+        )
+    except Exception as error:
+        if getattr(error, "code", "") == "scope_denied":
+            raise RuntimeError(
+                "[Imprint] This agent may not check your Imprint account. Remove it at "
+                "https://txpass.app/account, queue again, and approve the new request."
+            ) from None
+        raise RuntimeError(
+            "[Imprint] Could not check the Txpass agent: "
+            f"{getattr(error, 'message', 'connection failed')}"
+        ) from None
+
+    try:
+        account = response.json() if response.ok else None
+    except ValueError:
+        account = None
+    if not isinstance(account, dict):
+        raise RuntimeError(
+            "[Imprint] ImprintAI could not check this agent "
+            f"(HTTP {response.status_code}). Nothing was written."
+        )
+    if account.get("linked") is not True or account.get("active_key") is not True:
+        raise RuntimeError(
+            "[Imprint] This agent's Txpass ID is not paired with an Imprint account "
+            "that has an active API key. Nothing was written.\n"
+            f"{_txpass_account_steps()}\n"
+            "3. Queue the workflow again\n"
+            "If you approved with the wrong Txpass ID, remove the agent in Txpass and "
+            "delete its folder under ~/.txpass-agent/comfyui/imprintai-api/."
+        )
 
 
 def _is_sha256(value: str) -> bool:
@@ -79,6 +160,7 @@ def _poll_for_provenance_reference(
     timeout_seconds: float = STATUS_POLL_TIMEOUT_SECONDS,
     sleep_fn=time.sleep,
     monotonic_fn=time.monotonic,
+    connection: Any = None,
 ) -> Tuple[str, str]:
     """Wait for a real broadcast reference.
 
@@ -95,11 +177,20 @@ def _poll_for_provenance_reference(
             return "", "timeout"
 
         try:
-            response = requests.get(endpoint, headers=headers, timeout=15)
+            if connection is not None:
+                response = connection.request("GET", endpoint, timeout=15)
+            else:
+                response = requests.get(endpoint, headers=headers, timeout=15)
             if hasattr(response, "raise_for_status"):
                 response.raise_for_status()
             result = response.json()
-        except (requests.exceptions.RequestException, ValueError, TypeError):
+        except Exception as error:
+            # Txpass errors carry a code; anything else unexpected is re-raised.
+            if not (
+                isinstance(error, (requests.exceptions.RequestException, ValueError, TypeError))
+                or hasattr(error, "code")
+            ):
+                raise
             return "", "unavailable"
 
         if not isinstance(result, dict):
@@ -1157,6 +1248,8 @@ class ImprintLog:
                 ),
                 "type": (["image_generation", "video_generation", "image_edit", "upscale", "custom"],),
                 "api_url": ("STRING", {"default": "https://imprintai.link", "multiline": False}),
+                # From "Txpass - Connect Agent"; used instead of an API key.
+                "txpass": ("TXPASS_CONNECTION",),
             }
         }
     
@@ -1192,7 +1285,8 @@ class ImprintLog:
         prompt_encryption_passphrase: str = "",
         prompt_encryption_key_path: str = "",
         type: str = "image_generation",
-        api_url: str = "https://imprintai.link"
+        api_url: str = "https://imprintai.link",
+        txpass: Any = None,
     ) -> Tuple[str, bool, str, str, str]:
         """Derive hashes locally, then optionally anchor a provenance assertion.
 
@@ -1292,10 +1386,15 @@ class ImprintLog:
                 resolved_input_hash,
             )
 
-        if not api_key:
+        # A connected Txpass agent is always used; never fall back to an API key.
+        if txpass is not None:
+            _require_txpass_account(txpass)
+            api_key = ""
+            api_url = IMPRINT_TXPASS_ORIGIN
+        elif not api_key:
             api_key = os.getenv("IMPRINT_API_KEY", "")
         
-        if not api_key:
+        if txpass is None and not api_key:
             print("[Imprint] Error: No API key provided")
             return (
                 "",
@@ -1308,6 +1407,7 @@ class ImprintLog:
         payload = {
             "model": model,
             "type": type,
+            "software_agent": "ComfyUI",
         }
         
         if prompt and not encrypt_prompts:
@@ -1335,15 +1435,20 @@ class ImprintLog:
             payload["settings"] = workflow_inputs
         
         try:
-            response = requests.post(
-                f"{api_url.rstrip('/')}/api/imprint",
-                json=payload,
-                headers={
-                    "x-api-key": api_key,
-                    "Content-Type": "application/json"
-                },
-                timeout=30
-            )
+            if txpass is not None:
+                response = txpass.request(
+                    "POST", f"{api_url}/api/imprint", json=payload, timeout=30
+                )
+            else:
+                response = requests.post(
+                    f"{api_url.rstrip('/')}/api/imprint",
+                    json=payload,
+                    headers={
+                        "x-api-key": api_key,
+                        "Content-Type": "application/json"
+                    },
+                    timeout=30
+                )
             
             result = response.json()
             
@@ -1391,6 +1496,7 @@ class ImprintLog:
                         status_url,
                         job_id,
                         api_key,
+                        connection=txpass,
                     )
                     if txid:
                         print(f"[Imprint] Provenance reference ready: {txid}")
@@ -1433,17 +1539,21 @@ class ImprintLog:
                     resolved_input_hash,
                 )
                 
-        except requests.exceptions.RequestException:
-            print("[Imprint] Anchoring temporarily unavailable.")
-            return (
-                "",
-                False,
-                resolved_output_hash,
-                resolved_canonical_hash,
-                resolved_input_hash,
-            )
-        except json.JSONDecodeError:
-            print("[Imprint] Invalid response from server")
+        except Exception as error:
+            if not (
+                isinstance(error, requests.exceptions.RequestException)
+                or (txpass is not None and hasattr(error, "code"))
+                or isinstance(error, json.JSONDecodeError)
+            ):
+                raise
+            if getattr(error, "code", "") == "agent_removed":
+                raise RuntimeError(
+                    f"[Imprint] {error.message} Nothing further was written."
+                ) from None
+            if isinstance(error, json.JSONDecodeError):
+                print("[Imprint] Invalid response from server")
+            else:
+                print("[Imprint] Anchoring temporarily unavailable.")
             return (
                 "",
                 False,
@@ -1614,6 +1724,7 @@ class ImprintExportC2paPng:
                 # redundancy only applies to imprint-stego-v1
                 "redundancy": (["low", "medium", "high"], {"default": "medium"}),
                 "api_url": ("STRING", {"default": "https://imprintai.link", "multiline": False}),
+                "txpass": ("TXPASS_CONNECTION",),
             },
         }
 
@@ -1633,6 +1744,7 @@ class ImprintExportC2paPng:
         redundancy: str = "medium",
         filename_prefix: str = "imprint",
         api_url: str = "https://imprintai.link",
+        txpass: Any = None,
     ):
         if not anchor_ready:
             print(
@@ -1650,8 +1762,13 @@ class ImprintExportC2paPng:
         if not TXID_PATTERN.fullmatch(normalised_txid):
             print("[Imprint] Labelled PNG not exported: provenance reference must be 64 hexadecimal characters.")
             return ("", False, "")
-        api_key = (api_key or os.getenv("IMPRINT_API_KEY", "")).strip()
-        if not api_key:
+        if txpass is not None:
+            _require_txpass_account(txpass)
+            api_key = ""
+            api_url = IMPRINT_TXPASS_ORIGIN
+        else:
+            api_key = (api_key or os.getenv("IMPRINT_API_KEY", "")).strip()
+        if txpass is None and not api_key:
             print("[Imprint] Labelled PNG not exported: no API key provided.")
             return ("", False, "")
 
@@ -1695,13 +1812,26 @@ class ImprintExportC2paPng:
             }
             if not use_v3:
                 post_data["redundancy"] = redundancy
-            response = requests.post(
-                f"{api_url.rstrip('/')}/api/c2pa/label",
-                data=post_data,
-                files={"image": ("imprint-source.png", encoded.getvalue(), "image/png")},
-                headers={"x-api-key": api_key},
-                timeout=60,
-            )
+            files = {"image": ("imprint-source.png", encoded.getvalue(), "image/png")}
+            if txpass is not None:
+                try:
+                    response = txpass.request(
+                        "POST", f"{api_url}/api/c2pa/label",
+                        data=post_data, files=files, timeout=60,
+                    )
+                except Exception as error:
+                    if not hasattr(error, "code"):
+                        raise
+                    print(f"[Imprint] Labelled PNG not exported: {error.message}")
+                    return ("", False, "")
+            else:
+                response = requests.post(
+                    f"{api_url.rstrip('/')}/api/c2pa/label",
+                    data=post_data,
+                    files=files,
+                    headers={"x-api-key": api_key},
+                    timeout=60,
+                )
             if not getattr(response, "ok", False):
                 try:
                     detail = response.json().get("error", "Unknown error")
@@ -1710,9 +1840,12 @@ class ImprintExportC2paPng:
                 print(f"[Imprint] Labelled PNG not exported: {detail}")
                 return ("", False, "")
 
-            status = getattr(response, "headers", {}).get(
-                "X-Imprint-C2PA-Status", ""
-            ).strip().lower()
+            # Header names are case-insensitive, and not every mapping is.
+            response_headers = {
+                str(name).lower(): value
+                for name, value in getattr(response, "headers", {}).items()
+            }
+            status = response_headers.get("x-imprint-c2pa-status", "").strip().lower()
             if status not in {"signed", "not-configured", "failed"}:
                 print("[Imprint] Labelled PNG not exported: invalid signing status.")
                 return ("", False, "")

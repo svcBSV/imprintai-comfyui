@@ -4,7 +4,13 @@ Opt-in ComfyUI nodes for recording AI-generation provenance with ImprintAI,
 embedding a confirmed Bitcoin SV transaction reference into an image, and
 exporting a labelled PNG with an optional C2PA manifest.
 
-**Version:** 1.2.0
+**Version:** 1.3.0
+
+Version 1.3.0 adds optional Txpass agent access (see below).
+
+Since 1.2.1 the nodes explicitly declare `software_agent: "ComfyUI"` when
+logging provenance. This distinguishes ComfyUI from other API callers without
+changing the model name or model version.
 **Default API:** <https://imprintai.link>  
 **Licence:** Apache-2.0
 
@@ -14,19 +20,27 @@ private operational configuration are not included.
 
 ## Installation
 
-Requires Python 3.10 or newer and Pillow 12.3.0 or newer. Older Pillow
+Requires Python 3.11 or newer and Pillow 13.0.0 or newer. Older Pillow
 releases have known image-decoding and PDF-processing security vulnerabilities.
+The requirements also enforce certifi 2026.10.19 or newer (updated trusted
+certificate roots) and idna 3.15 or newer (domain-name input validation).
+For an existing installation, run
+`python -m pip install --upgrade -r requirements.txt` in this package's directory,
+then restart ComfyUI.
+If your ComfyUI installation uses Python 3.10, upgrade its Python runtime
+to 3.11 or newer before reinstalling these requirements; Pillow 13 cannot
+be installed on Python 3.10.
 
 ### ComfyUI Manager
 
 The official listing is
 <https://registry.comfy.org/publishers/imprintai/nodes/imprintai-provenance>
-under publisher `imprintai`. V4 requires this package's 1.2.0 release or newer.
-Registry publication is separate from this source package: at release
-preparation the Registry still listed 1.1.0 with `NodeVersionStatusFlagged`.
-Check the live listing and do not treat an older or flagged release as V4-ready.
-Until an approved 1.2.0-or-newer release is available in Manager, use the
-compatibility mirror or an explicitly V4-capable GitHub release.
+under publisher `imprintai`. Txpass agent access needs 1.3.0 or newer, and V4
+needs 1.2.0 or newer. Versions up to 1.2.0 were marked
+`NodeVersionStatusFlagged`, and 1.3.0 had not been reviewed when it was
+released. Check the live listing: if Manager does not offer an approved 1.3.0,
+use the GitHub release or the compatibility mirror. Remove any older copy of
+these nodes first; two copies stop the Txpass connection from working.
 
 ### Git
 
@@ -75,6 +89,33 @@ configured API. ImprintAI processes uploaded media transiently; prompts and
 other submitted metadata may be retained and published unencrypted on a public
 blockchain. Omit private prompt text, use prompt encryption below, or submit an
 appropriate summary/hash.
+
+## Connect an agent with Txpass (no API key in ComfyUI)
+
+You still need your own Imprint account and API key. The key stays on the
+website. Instead of typing it into ComfyUI, you approve this machine as an agent
+with your passkey, and you can remove it at any time without changing your key.
+
+1. Get your free API key at <https://imprintai.link/apply>.
+2. Pair your Txpass ID on your Dashboard: <https://imprintai.link/dashboard>.
+3. Install the **Txpass** node pack (`comfyui-txpass`, 0.2.0 or newer) from ComfyUI
+   Manager. Disable or remove any older copy of the ImprintAI nodes.
+4. Add **Txpass - Connect Agent**, set `product` to `imprintai-api`, and connect
+   `connection` to the `txpass` input of **Log Provenance** and **Export
+   Labelled PNG**. Or open `example_workflows/txpass-agent-workflow.json`.
+5. Click **Connect** on the Txpass node, then **Approve**, using the same Txpass
+   ID you paired. When the node shows Connected, queue the workflow.
+
+These steps are also at <https://imprintai.link/docs#agent-flow>.
+
+A connected agent is always used instead of an API key, and only with
+<https://imprintai.link>. Nothing is written unless the agent's Txpass ID is
+paired with an account that has an active key. Usage counts toward that
+account's plan. Remove the agent at <https://txpass.app/account>.
+
+Anyone who can use your ComfyUI can use its connected agent until you remove it,
+and any installed node can read files on that machine. Install only node packs
+you trust.
 
 ## Safe workflow
 
@@ -227,13 +268,10 @@ python -m unittest discover -s tests -p "test_*.py"
 python scripts/validate_distribution.py
 ```
 
-The repository contains ready-to-install workflow definitions for contract
-tests, Registry metadata validation, version matching, basic secret scanning,
-release archives, checksums, and official Registry publication. They remain
-templates until a repository administrator grants workflow-file permission and
-places them under `.github/workflows/`. See
-[workflow-templates](workflow-templates/) and
-[CONTRIBUTING.md](CONTRIBUTING.md).
+The repository's workflows are already installed under `.github/workflows/`.
+The copies in [workflow-templates](workflow-templates/) are references only;
+do not copy them into the active directory as duplicate workflows. See
+[CONTRIBUTING.md](CONTRIBUTING.md) for release steps.
 
 ## Support and security
 
