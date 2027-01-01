@@ -36,7 +36,7 @@ except ImportError:
     PBKDF2HMAC = None
 
 
-__version__ = "1.3.0"
+__version__ = "1.3.1"
 
 TXID_PATTERN = re.compile(r"^[a-fA-F0-9]{64}$")
 HASH_PATTERN = re.compile(r"^[a-fA-F0-9]{64}$")
@@ -136,6 +136,41 @@ def _require_txpass_account(connection: Any) -> None:
         )
 
 
+# API keys. Workflows are shared between people, so nothing inside a workflow may
+# choose where a key is sent or which secret is read from this machine.
+API_KEY_ENV_PREFIX = "imprint-env:"
+API_KEY_ENV_NAME = re.compile(r"IMPRINT_API_KEY(_[A-Za-z0-9_]+)?")
+
+
+def _resolve_api_key(api_key: str) -> str:
+    """Return the typed key, or read the one named by the Imprint API Key node."""
+    value = (api_key or "").strip()
+    name = "IMPRINT_API_KEY"
+    if value.startswith(API_KEY_ENV_PREFIX):
+        name = value[len(API_KEY_ENV_PREFIX):]
+    elif value:
+        return value
+    if not API_KEY_ENV_NAME.fullmatch(name):
+        return ""
+    return os.getenv(name, "").strip()
+
+
+def _api_key_origin(api_url: str) -> str:
+    """The only address an API key may be sent to, or "" if api_url differs.
+
+    Self-hosted and development users set IMPRINT_API_URL on their own machine.
+    """
+    allowed = (os.getenv("IMPRINT_API_URL", "").strip() or IMPRINT_TXPASS_ORIGIN).rstrip("/")
+    if (api_url or "").strip().rstrip("/").lower() != allowed.lower():
+        print(
+            f"[Imprint] Nothing was sent: API keys are only sent to {allowed}, but this "
+            "workflow's api_url is different. If that server is yours, set "
+            "IMPRINT_API_URL to it before starting ComfyUI."
+        )
+        return ""
+    return allowed
+
+
 def _is_sha256(value: str) -> bool:
     return bool(value and HASH_PATTERN.fullmatch(value))
 
@@ -180,7 +215,9 @@ def _poll_for_provenance_reference(
             if connection is not None:
                 response = connection.request("GET", endpoint, timeout=15)
             else:
-                response = requests.get(endpoint, headers=headers, timeout=15)
+                response = requests.get(
+                    endpoint, headers=headers, timeout=15, allow_redirects=False
+                )
             if hasattr(response, "raise_for_status"):
                 response.raise_for_status()
             result = response.json()
@@ -1391,8 +1428,8 @@ class ImprintLog:
             _require_txpass_account(txpass)
             api_key = ""
             api_url = IMPRINT_TXPASS_ORIGIN
-        elif not api_key:
-            api_key = os.getenv("IMPRINT_API_KEY", "")
+        else:
+            api_key = _resolve_api_key(api_key)
         
         if txpass is None and not api_key:
             print("[Imprint] Error: No API key provided")
@@ -1403,6 +1440,11 @@ class ImprintLog:
                 resolved_canonical_hash,
                 resolved_input_hash,
             )
+
+        if txpass is None:
+            api_url = _api_key_origin(api_url)
+            if not api_url:
+                return ("", False, resolved_output_hash, resolved_canonical_hash, resolved_input_hash)
         
         payload = {
             "model": model,
@@ -1447,7 +1489,8 @@ class ImprintLog:
                         "x-api-key": api_key,
                         "Content-Type": "application/json"
                     },
-                    timeout=30
+                    timeout=30,
+                    allow_redirects=False,
                 )
             
             result = response.json()
@@ -1767,10 +1810,14 @@ class ImprintExportC2paPng:
             api_key = ""
             api_url = IMPRINT_TXPASS_ORIGIN
         else:
-            api_key = (api_key or os.getenv("IMPRINT_API_KEY", "")).strip()
+            api_key = _resolve_api_key(api_key)
         if txpass is None and not api_key:
             print("[Imprint] Labelled PNG not exported: no API key provided.")
             return ("", False, "")
+        if txpass is None:
+            api_url = _api_key_origin(api_url)
+            if not api_url:
+                return ("", False, "")
 
         use_v3 = stego_method in ("imprint-stego-v3", "imprint-stego-v4")
 
@@ -1831,6 +1878,7 @@ class ImprintExportC2paPng:
                     files=files,
                     headers={"x-api-key": api_key},
                     timeout=60,
+                    allow_redirects=False,
                 )
             if not getattr(response, "ok", False):
                 try:
@@ -1969,13 +2017,23 @@ class ImprintAPIKey:
     CATEGORY = "Imprint/Provenance"
     
     def get_key(self, env_var_name: str = "IMPRINT_API_KEY") -> Tuple[str]:
-        """Get API key from environment variable."""
-        key = os.getenv(env_var_name, "")
-        if key:
-            print(f"[Imprint] Loaded API key from {env_var_name}")
-        else:
-            print(f"[Imprint] Warning: {env_var_name} not set")
-        return (key,)
+        """Return a reference to the saved key, never the key itself.
+
+        The Log and Export nodes read the key just before sending it, so other
+        nodes in a workflow cannot see it.
+        """
+        name = (env_var_name or "").strip()
+        if not API_KEY_ENV_NAME.fullmatch(name):
+            print(
+                "[Imprint] Warning: env_var_name must be IMPRINT_API_KEY or start "
+                "with IMPRINT_API_KEY_. No key was loaded."
+            )
+            return ("",)
+        if not os.getenv(name, "").strip():
+            print(f"[Imprint] Warning: {name} not set")
+            return ("",)
+        print(f"[Imprint] Using the API key saved in {name}")
+        return (API_KEY_ENV_PREFIX + name,)
 
 
 NODE_CLASS_MAPPINGS = {
