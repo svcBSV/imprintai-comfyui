@@ -75,6 +75,8 @@
         }
       ],
       "properties": {
+        "cnr_id": "comfyui-txpass",
+        "ver": "0.2.0",
         "Node name for S&R": "TxpassConnectAgent"
       },
       "widgets_values": [
@@ -146,6 +148,8 @@
         }
       ],
       "properties": {
+        "cnr_id": "imprintai-provenance",
+        "ver": "1.3.1",
         "Node name for S&R": "ImprintLog"
       },
       "widgets_values": [
@@ -230,6 +234,8 @@
         }
       ],
       "properties": {
+        "cnr_id": "imprintai-provenance",
+        "ver": "1.3.1",
         "Node name for S&R": "ImprintExportC2paPng"
       },
       "widgets_values": [
@@ -260,7 +266,7 @@
       "outputs": [],
       "properties": {},
       "widgets_values": [
-        "Before you start:\n1. Get your free API key at https://imprintai.link/apply\n2. Pair your Txpass ID on your Dashboard: https://imprintai.link/dashboard\n3. Install the Txpass node pack (comfyui-txpass 0.2.0 or newer)\n4. Click Connect on the Txpass node, then Approve with the same Txpass ID\n5. When it shows Connected, queue\n\nLeave api_key empty. Each successful run writes a real record.\nFull steps: https://imprintai.link/docs#agent-flow"
+        "Before you start:\n1. Get your free API key at https://imprintai.link/apply\n2. Pair your Txpass ID on your Dashboard: https://imprintai.link/dashboard\n3. Install the Txpass node pack (comfyui-txpass 0.2.0 or newer) and ImprintAI Provenance (1.3.1 or newer). If ComfyUI Manager does not offer them, see the full steps below\n4. Click Connect on the Txpass node, then Approve with the same Txpass ID\n5. When it shows Connected, queue\n\nLeave api_key empty. Each successful run writes a real record.\nFull steps: https://imprintai.link/docs#agent-flow"
       ]
     }
   ],
