@@ -1,12 +1,10 @@
-# Workflow templates
+# Workflow references
 
-These definitions are ready to copy to `.github/workflows/` once a repository
-administrator authorizes workflow-file changes:
+The active Validate, Release, and manual Registry publishing workflows are
+already installed in the repository's `.github/workflows/` directory. These
+copies are kept as references and are included in release archives; do not copy
+them into the active directory or create duplicate workflows.
 
-- `validate.yml` runs contract and distribution checks
-- `release.yml` builds tagged ZIP archives and SHA-256 files
-- `publish-registry.yml` publishes manually through the official Comfy action
-
-Registry publication requires adding `REGISTRY_ACCESS_TOKEN` as a GitHub
-Actions secret for the configured immutable `imprintai` publisher. Never
-commit that token.
+The manual publishing workflow uses the configured immutable `imprintai`
+publisher. Keep its Registry credential in the repository's Actions secrets;
+never commit or expose it.

@@ -2,6 +2,23 @@
 
 All notable changes use semantic versioning.
 
+## 1.3.0
+
+- Log Provenance and Export Labelled PNG accept an optional Txpass connection
+  from the separate Txpass node pack, so no API key is entered into ComfyUI
+- Agents are checked against an Imprint account with an active API key before
+  anything is written; setup instructions are shown when they are not ready
+- API-key workflows are unchanged
+- Added an example Txpass workflow
+- Setup messages point to the Connect button in Txpass node pack 0.2.0
+
+## 1.2.1
+
+- Explicitly identify the ComfyUI client in new imprint requests instead of
+  relying on server-side attribution of every API caller to ComfyUI.
+- Preserve model/version, media hashing, encryption and anchor semantics.
+- Bundled update only; no new Registry submission or approval is claimed.
+
 ## 1.2.0
 
 - Added explicit sparse-safe V4 to Label Image and Export Labelled PNG (+ C2PA)

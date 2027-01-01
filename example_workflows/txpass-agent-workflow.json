@@ -1,0 +1,321 @@
+{
+  "last_node_id": 5,
+  "last_link_id": 6,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "LoadImage",
+      "pos": [
+        20,
+        600
+      ],
+      "size": [
+        320,
+        320
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            1,
+            2
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "links": [],
+          "slot_index": 1
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "widgets_values": [
+        "example.png",
+        "image"
+      ]
+    },
+    {
+      "id": 2,
+      "type": "TxpassConnectAgent",
+      "pos": [
+        20,
+        260
+      ],
+      "size": [
+        340,
+        280
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "connection",
+          "type": "TXPASS_CONNECTION",
+          "links": [
+            3,
+            4
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "status",
+          "type": "STRING",
+          "links": [],
+          "slot_index": 1
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "TxpassConnectAgent"
+      },
+      "widgets_values": [
+        "imprintai-api",
+        "default",
+        ""
+      ]
+    },
+    {
+      "id": 3,
+      "type": "ImprintLog",
+      "pos": [
+        400,
+        220
+      ],
+      "size": [
+        420,
+        620
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 1
+        },
+        {
+          "name": "txpass",
+          "type": "TXPASS_CONNECTION",
+          "link": 3
+        }
+      ],
+      "outputs": [
+        {
+          "name": "txid",
+          "type": "STRING",
+          "links": [
+            5
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "anchor_ready",
+          "type": "BOOLEAN",
+          "links": [
+            6
+          ],
+          "slot_index": 1
+        },
+        {
+          "name": "output_hash",
+          "type": "STRING",
+          "links": [],
+          "slot_index": 2
+        },
+        {
+          "name": "canonical_pixel_hash",
+          "type": "STRING",
+          "links": [],
+          "slot_index": 3
+        },
+        {
+          "name": "input_summary_hash",
+          "type": "STRING",
+          "links": [],
+          "slot_index": 4
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ImprintLog"
+      },
+      "widgets_values": [
+        "SDXL",
+        "",
+        true,
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        false,
+        "passphrase",
+        "",
+        "",
+        "image_generation",
+        "https://imprintai.link"
+      ]
+    },
+    {
+      "id": 4,
+      "type": "ImprintExportC2paPng",
+      "pos": [
+        880,
+        220
+      ],
+      "size": [
+        380,
+        320
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 2
+        },
+        {
+          "name": "txid",
+          "type": "STRING",
+          "widget": {
+            "name": "txid"
+          },
+          "link": 5
+        },
+        {
+          "name": "anchor_ready",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "anchor_ready"
+          },
+          "link": 6
+        },
+        {
+          "name": "txpass",
+          "type": "TXPASS_CONNECTION",
+          "link": 4
+        }
+      ],
+      "outputs": [
+        {
+          "name": "labelled_png_path",
+          "type": "STRING",
+          "links": [],
+          "slot_index": 0
+        },
+        {
+          "name": "exported",
+          "type": "BOOLEAN",
+          "links": [],
+          "slot_index": 1
+        },
+        {
+          "name": "c2pa_status",
+          "type": "STRING",
+          "links": [],
+          "slot_index": 2
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ImprintExportC2paPng"
+      },
+      "widgets_values": [
+        "",
+        "",
+        false,
+        "imprint",
+        "imprint-stego-v1",
+        "medium",
+        "https://imprintai.link"
+      ]
+    },
+    {
+      "id": 5,
+      "type": "Note",
+      "pos": [
+        20,
+        20
+      ],
+      "size": [
+        520,
+        200
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "properties": {},
+      "widgets_values": [
+        "Before you start:\n1. Get your free API key at https://imprintai.link/apply\n2. Pair your Txpass ID on your Dashboard: https://imprintai.link/dashboard\n3. Install the Txpass node pack (comfyui-txpass 0.2.0 or newer)\n4. Click Connect on the Txpass node, then Approve with the same Txpass ID\n5. When it shows Connected, queue\n\nLeave api_key empty. Each successful run writes a real record.\nFull steps: https://imprintai.link/docs#agent-flow"
+      ]
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      3,
+      0,
+      "IMAGE"
+    ],
+    [
+      2,
+      1,
+      0,
+      4,
+      0,
+      "IMAGE"
+    ],
+    [
+      3,
+      2,
+      0,
+      3,
+      1,
+      "TXPASS_CONNECTION"
+    ],
+    [
+      4,
+      2,
+      0,
+      4,
+      3,
+      "TXPASS_CONNECTION"
+    ],
+    [
+      5,
+      3,
+      0,
+      4,
+      1,
+      "STRING"
+    ],
+    [
+      6,
+      3,
+      1,
+      4,
+      2,
+      "BOOLEAN"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {},
+  "version": 0.4
+}

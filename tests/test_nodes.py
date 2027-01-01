@@ -44,14 +44,15 @@ class ComfyNodeContractTests(unittest.TestCase):
         pyproject = tomllib.loads((root / "pyproject.toml").read_text())
         release = json.loads((root / "release.json").read_text())
 
-        self.assertEqual(nodes.__version__, "1.2.0")
+        self.assertEqual(nodes.__version__, "1.3.0")
         self.assertEqual(pyproject["project"]["version"], nodes.__version__)
         self.assertEqual(release["version"], nodes.__version__)
         self.assertEqual(
             pyproject["project"]["urls"]["Repository"],
             release["repository"],
         )
-        self.assertEqual(release["registryStatus"], "release-pending")
+        self.assertEqual(release["registryStatus"], "pending-review")
+        self.assertEqual(release["registrySubmittedVersion"], "1.3.0")
         self.assertEqual(
             pyproject["tool"]["comfy"]["PublisherId"],
             "imprintai",
@@ -165,12 +166,14 @@ class ComfyNodeContractTests(unittest.TestCase):
     def test_immediate_anchor_returns_transaction_id(self):
         txid = "a" * 64
         response = Response({"success": True, "txid": txid})
-        with patch.object(nodes.requests, "post", return_value=response):
+        with patch.object(nodes.requests, "post", return_value=response) as post:
             actual, success, output_hash, canonical_hash, input_hash = nodes.ImprintLog().log_metadata(
                 model="SDXL", api_key="key"
             )
         self.assertEqual(actual, txid)
         self.assertTrue(success)
+        self.assertEqual(post.call_args.kwargs["json"]["software_agent"], "ComfyUI")
+        self.assertEqual(post.call_args.kwargs["json"]["model"], "SDXL")
         self.assertEqual(output_hash, "")
         self.assertEqual(canonical_hash, "")
         self.assertRegex(input_hash, r"^[a-f0-9]{64}$")
@@ -753,6 +756,138 @@ class ComfyNodeContractTests(unittest.TestCase):
             valid, output = nodes.ImprintVerify().verify_txid("a" * 64)
         self.assertTrue(valid)
         self.assertEqual(json.loads(output), assertion)
+
+
+class FakeTxpassError(Exception):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code, self.message = code, message
+
+
+class FakeTxpassResponse:
+    def __init__(self, body, status_code=200):
+        self.body, self.status_code, self.headers = body, status_code, {}
+        self.ok = status_code < 400
+
+    def json(self):
+        return self.body
+
+
+class FakeConnection:
+    version = 1
+    product = "imprintai-api"
+
+    def __init__(self, state="ready", linked=True, active_key=True, job=False):
+        self.state, self.linked, self.active_key, self.job = state, linked, active_key, job
+        self.calls = []
+
+    def status(self):
+        return {"state": self.state, "message": "status text",
+                "approval_url": "https://txpass.app/account/connect?r=abc",
+                "user_code": "BCDF-GHJK"}
+
+    def request(self, method, url, **kwargs):
+        self.calls.append((method, url))
+        if url.endswith("/api/agent/account"):
+            return FakeTxpassResponse({"linked": self.linked, "active_key": self.active_key})
+        if "/api/status/" in url:
+            return FakeTxpassResponse({"status": "broadcast", "txid": "d" * 64})
+        if self.job:
+            return FakeTxpassResponse({"success": True, "job_id": "j1", "status_url": "/api/status/j1"})
+        return FakeTxpassResponse({"success": True, "txid": "d" * 64})
+
+
+class TxpassAgentTests(unittest.TestCase):
+    def log(self, connection, **kwargs):
+        with patch.object(nodes.requests, "post") as post, patch.object(nodes.requests, "get") as get:
+            try:
+                return nodes.ImprintLog().log_metadata(
+                    model="SDXL", api_key="typed-key", txpass=connection,
+                    api_url="https://elsewhere.example", **kwargs)
+            finally:
+                post.assert_not_called()
+                get.assert_not_called()
+
+    def test_connection_replaces_api_key_and_fixed_origin_is_used(self):
+        connection = FakeConnection(job=True)
+        result = self.log(connection)
+        self.assertEqual(result[:2], ("d" * 64, True))
+        self.assertEqual(connection.calls, [
+            ("GET", "https://imprintai.link/api/agent/account"),
+            ("POST", "https://imprintai.link/api/imprint"),
+            ("GET", "https://imprintai.link/api/status/j1"),
+        ])
+
+    def test_pending_agent_shows_setup_steps_and_writes_nothing(self):
+        connection = FakeConnection(state="pending")
+        with self.assertRaises(RuntimeError) as caught:
+            self.log(connection)
+        for text in ("imprintai.link/apply", "imprintai.link/dashboard", "BCDF-GHJK", "connect?r=abc"):
+            self.assertIn(text, str(caught.exception))
+        self.assertEqual(connection.calls, [])
+
+    def test_unpaired_or_keyless_account_writes_nothing(self):
+        for linked, active_key in ((False, False), (True, False)):
+            connection = FakeConnection(linked=linked, active_key=active_key)
+            with self.assertRaises(RuntimeError):
+                self.log(connection)
+            self.assertEqual([method for method, _ in connection.calls], ["GET"])
+
+    def test_wrong_product_and_removed_agent_stop_the_workflow(self):
+        wrong = FakeConnection()
+        wrong.product = "other"
+        removed = FakeConnection()
+        removed.request = Mock(side_effect=FakeTxpassError("agent_removed", "Agent was removed."))
+        for connection in (wrong, removed, FakeConnection(state="denied")):
+            with self.assertRaises(RuntimeError):
+                self.log(connection)
+
+    def test_failed_write_is_not_retried(self):
+        connection = FakeConnection()
+        inner = connection.request
+
+        def request(method, url, **kwargs):
+            if method == "POST":
+                connection.calls.append((method, url))
+                raise FakeTxpassError("request_failed", "timed out")
+            return inner(method, url, **kwargs)
+
+        connection.request = request
+        self.assertEqual(self.log(connection)[:2], ("", False))
+        self.assertEqual([method for method, _ in connection.calls], ["GET", "POST"])
+
+    def test_removal_found_at_write_time_stops_with_a_clear_message(self):
+        connection = FakeConnection()
+        inner = connection.request
+
+        def request(method, url, **kwargs):
+            if method == "POST":
+                raise FakeTxpassError("agent_removed", "This agent was removed in Txpass.")
+            return inner(method, url, **kwargs)
+
+        connection.request = request
+        with self.assertRaisesRegex(RuntimeError, "removed"):
+            self.log(connection)
+
+    def test_disabled_logging_never_touches_the_connection(self):
+        connection = FakeConnection(state="pending")
+        self.log(connection, enable_logging=False)
+        self.assertEqual(connection.calls, [])
+
+    def test_example_workflow_matches_node_inputs(self):
+        path = NODE_PATH.parent / "example_workflows" / "txpass-agent-workflow.json"
+        workflow = json.loads(path.read_text())
+        for node in workflow["nodes"]:
+            cls = nodes.NODE_CLASS_MAPPINGS.get(node["type"])
+            if cls is None:
+                continue
+            types_ = cls.INPUT_TYPES()
+            specs = {**types_["required"], **types_.get("optional", {})}
+            widgets = [spec for spec in specs.values()
+                       if isinstance(spec[0], list) or spec[0] in ("STRING", "BOOLEAN")]
+            self.assertEqual(len(node["widgets_values"]), len(widgets))
+            for item in node["inputs"]:
+                self.assertIn(item["name"], specs)
 
 
 if __name__ == "__main__":
