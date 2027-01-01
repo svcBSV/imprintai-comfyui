@@ -2,6 +2,16 @@
 
 All notable changes use semantic versioning.
 
+## 1.3.1
+
+Security fix for API-key workflows, including ones shared by other people.
+
+- API keys are only sent to `https://imprintai.link`. Self-hosted and
+  development users set `IMPRINT_API_URL` on their own machine
+- Requests carrying a key no longer follow redirects
+- The API Key node only reads `IMPRINT_API_KEY` or names starting
+  `IMPRINT_API_KEY_`, and passes a reference rather than the key itself
+
 ## 1.3.0
 
 - Log Provenance and Export Labelled PNG accept an optional Txpass connection

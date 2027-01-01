@@ -44,7 +44,7 @@ class ComfyNodeContractTests(unittest.TestCase):
         pyproject = tomllib.loads((root / "pyproject.toml").read_text())
         release = json.loads((root / "release.json").read_text())
 
-        self.assertEqual(nodes.__version__, "1.3.0")
+        self.assertEqual(nodes.__version__, "1.3.1")
         self.assertEqual(pyproject["project"]["version"], nodes.__version__)
         self.assertEqual(release["version"], nodes.__version__)
         self.assertEqual(
@@ -52,7 +52,7 @@ class ComfyNodeContractTests(unittest.TestCase):
             release["repository"],
         )
         self.assertEqual(release["registryStatus"], "pending-review")
-        self.assertEqual(release["registrySubmittedVersion"], "1.3.0")
+        self.assertEqual(release["registrySubmittedVersion"], "1.3.1")
         self.assertEqual(
             pyproject["tool"]["comfy"]["PublisherId"],
             "imprintai",
@@ -694,7 +694,7 @@ class ComfyNodeContractTests(unittest.TestCase):
         fake_pil_mod = _types.ModuleType("PIL")
         fake_pil_mod.Image = fake_pil_image_mod
 
-        def fake_post(url, data=None, files=None, headers=None, timeout=None):
+        def fake_post(url, data=None, files=None, headers=None, timeout=None, allow_redirects=True):
             captured["data"] = data
             captured["files"] = files
             return FakeResponse()
@@ -795,6 +795,47 @@ class FakeConnection:
         if self.job:
             return FakeTxpassResponse({"success": True, "job_id": "j1", "status_url": "/api/status/j1"})
         return FakeTxpassResponse({"success": True, "txid": "d" * 64})
+
+
+class ApiKeySafetyTests(unittest.TestCase):
+    ENV = {"IMPRINT_API_KEY": "saved-key", "AWS_SECRET_ACCESS_KEY": "other-secret"}
+
+    def test_key_is_never_sent_to_another_address(self):
+        for key in ("", "typed-key", "imprint-env:IMPRINT_API_KEY"):
+            for url in ("https://elsewhere.example", "http://imprintai.link",
+                        "https://imprintai.link.elsewhere.example",
+                        "https://imprintai.link@elsewhere.example"):
+                with patch.dict(nodes.os.environ, self.ENV, clear=True), \
+                        patch.object(nodes.requests, "post") as post:
+                    result = nodes.ImprintLog().log_metadata(
+                        model="SDXL", api_key=key, api_url=url)
+                self.assertEqual(result[:2], ("", False))
+                post.assert_not_called()
+
+    def test_saved_key_reaches_default_address_without_redirects(self):
+        with patch.dict(nodes.os.environ, self.ENV, clear=True), patch.object(
+                nodes.requests, "post",
+                return_value=Response({"success": True, "txid": "a" * 64})) as post:
+            (reference,) = nodes.ImprintAPIKey().get_key()
+            result = nodes.ImprintLog().log_metadata(model="SDXL", api_key=reference)
+        self.assertNotIn("saved-key", reference)
+        self.assertTrue(result[1])
+        self.assertEqual(post.call_args.args[0], "https://imprintai.link/api/imprint")
+        self.assertEqual(post.call_args.kwargs["headers"]["x-api-key"], "saved-key")
+        self.assertFalse(post.call_args.kwargs["allow_redirects"])
+
+    def test_owner_can_allow_their_own_server(self):
+        env = {**self.ENV, "IMPRINT_API_URL": "http://127.0.0.1:5000"}
+        with patch.dict(nodes.os.environ, env, clear=True):
+            self.assertEqual(
+                nodes._api_key_origin("http://127.0.0.1:5000/"), "http://127.0.0.1:5000")
+
+    def test_other_secrets_cannot_be_read(self):
+        with patch.dict(nodes.os.environ, self.ENV, clear=True):
+            self.assertEqual(
+                nodes.ImprintAPIKey().get_key("AWS_SECRET_ACCESS_KEY"), ("",))
+            self.assertEqual(
+                nodes._resolve_api_key("imprint-env:AWS_SECRET_ACCESS_KEY"), "")
 
 
 class TxpassAgentTests(unittest.TestCase):

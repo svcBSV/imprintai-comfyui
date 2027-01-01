@@ -4,7 +4,7 @@ Opt-in ComfyUI nodes for recording AI-generation provenance with ImprintAI,
 embedding a confirmed Bitcoin SV transaction reference into an image, and
 exporting a labelled PNG with an optional C2PA manifest.
 
-**Version:** 1.3.0
+**Version:** 1.3.1
 
 Version 1.3.0 adds optional Txpass agent access (see below).
 
@@ -37,8 +37,8 @@ The official listing is
 <https://registry.comfy.org/publishers/imprintai/nodes/imprintai-provenance>
 under publisher `imprintai`. Txpass agent access needs 1.3.0 or newer, and V4
 needs 1.2.0 or newer. Versions up to 1.2.0 were marked
-`NodeVersionStatusFlagged`, and 1.3.0 had not been reviewed when it was
-released. Check the live listing: if Manager does not offer an approved 1.3.0,
+`NodeVersionStatusFlagged`, and 1.3.1 had not been reviewed when it was
+released. Check the live listing: if Manager does not offer an approved 1.3.1,
 use the GitHub release or the compatibility mirror. Remove any older copy of
 these nodes first; two copies stop the Txpass connection from working.
 
@@ -146,8 +146,10 @@ returns a file path rather than an IMAGE preview.
 
 ### Imprint - API Key
 
-Loads the API key from `IMPRINT_API_KEY`, or another explicitly selected
-environment-variable name. It does not store or transmit the key by itself.
+Points the other nodes at the key in `IMPRINT_API_KEY`, or a variable whose name
+starts `IMPRINT_API_KEY_`. Its output is a reference, not the key, so other nodes
+cannot read it. The Log and Export nodes only send a key to
+<https://imprintai.link>.
 
 ### Imprint - Log Provenance
 
@@ -258,7 +260,8 @@ releases may change workflows or API contracts. The package version appears in
 them to match.
 
 The default API URL is stable, but every networked node exposes `api_url` for
-self-hosted or development use. Cross-origin status URLs returned during
+self-hosted or development use. To send an API key anywhere else, also set
+`IMPRINT_API_URL` to the same address before starting ComfyUI. Cross-origin status URLs returned during
 polling are ignored so an API key is not sent to another origin.
 
 ## Development

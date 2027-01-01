@@ -44,7 +44,7 @@ class ComfyNodeContractTests(unittest.TestCase):
         pyproject = tomllib.loads((root / "pyproject.toml").read_text())
         release = json.loads((root / "release.json").read_text())
 
-        self.assertEqual(nodes.__version__, "1.3.0")
+        self.assertEqual(nodes.__version__, "1.3.1")
         self.assertEqual(pyproject["project"]["version"], nodes.__version__)
         self.assertEqual(release["version"], nodes.__version__)
         self.assertEqual(
@@ -52,7 +52,7 @@ class ComfyNodeContractTests(unittest.TestCase):
             release["repository"],
         )
         self.assertEqual(release["registryStatus"], "pending-review")
-        self.assertEqual(release["registrySubmittedVersion"], "1.3.0")
+        self.assertEqual(release["registrySubmittedVersion"], "1.3.1")
         self.assertEqual(
             pyproject["tool"]["comfy"]["PublisherId"],
             "imprintai",
@@ -694,7 +694,7 @@ class ComfyNodeContractTests(unittest.TestCase):
         fake_pil_mod = _types.ModuleType("PIL")
         fake_pil_mod.Image = fake_pil_image_mod
 
-        def fake_post(url, data=None, files=None, headers=None, timeout=None):
+        def fake_post(url, data=None, files=None, headers=None, timeout=None, allow_redirects=True):
             captured["data"] = data
             captured["files"] = files
             return FakeResponse()
