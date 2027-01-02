@@ -76,7 +76,7 @@
       ],
       "properties": {
         "cnr_id": "comfyui-txpass",
-        "ver": "0.2.0",
+        "ver": "0.3.0",
         "Node name for S&R": "TxpassConnectAgent"
       },
       "widgets_values": [
