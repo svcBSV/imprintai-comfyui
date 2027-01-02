@@ -4,7 +4,7 @@ Opt-in ComfyUI nodes for recording AI-generation provenance with ImprintAI,
 embedding a confirmed Bitcoin SV transaction reference into an image, and
 exporting a labelled PNG with an optional C2PA manifest.
 
-**Version:** 1.3.1
+**Version:** 1.3.2
 
 Version 1.3.0 adds optional Txpass agent access (see below).
 
@@ -37,8 +37,8 @@ The official listing is
 <https://registry.comfy.org/publishers/imprintai/nodes/imprintai-provenance>
 under publisher `imprintai`. Txpass agent access needs 1.3.0 or newer, and V4
 needs 1.2.0 or newer. Versions up to 1.2.0 were marked
-`NodeVersionStatusFlagged`, and 1.3.1 had not been reviewed when it was
-released. Check the live listing: if Manager does not offer an approved 1.3.1,
+`NodeVersionStatusFlagged`, and 1.3.2 had not been reviewed when it was
+released. Check the live listing: if Manager does not offer an approved 1.3.2,
 use the GitHub release or the compatibility mirror. Remove any older copy of
 these nodes first; two copies stop the Txpass connection from working.
 
@@ -176,8 +176,8 @@ top-level `encryptedPrompts` request field; public model and generation
 settings can remain visible.
 
 Choose `passphrase` and supply a passphrase (or set
-`IMPRINT_PROMPT_PASSPHRASE`), or choose `local-key` and provide the path to a
-file containing exactly 32 raw bytes (or set `IMPRINT_PROMPT_KEY_PATH`). A
+`IMPRINT_PROMPT_PASSPHRASE`), or choose `local-key` and set
+`IMPRINT_PROMPT_KEY_PATH` to a file containing exactly 32 raw bytes. A
 base64-encoded 32-byte `IMPRINT_PROMPT_KEY` is also accepted when no key path
 is supplied. Keep the passphrase/key yourself: ImprintAI never receives it and
 cannot recover encrypted prompts. The node uses AES-256-GCM with a random DEK,
@@ -261,7 +261,12 @@ them to match.
 
 The default API URL is stable, but every networked node exposes `api_url` for
 self-hosted or development use. To send an API key anywhere else, also set
-`IMPRINT_API_URL` to the same address before starting ComfyUI. Cross-origin status URLs returned during
+`IMPRINT_API_URL` to the same address before starting ComfyUI. This also applies
+to Imprint - Verify.
+
+Workflows cannot choose which files are read: `output_file_path` must be inside
+ComfyUI's input, output or temp folder, and a prompt key file is set with
+`IMPRINT_PROMPT_KEY_PATH`. Cross-origin status URLs returned during
 polling are ignored so an API key is not sent to another origin.
 
 ## Development

@@ -1,6 +1,6 @@
 {
   "package": "imprintai-provenance",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "repository": "https://github.com/svcBSV/imprintai-comfyui",
   "releases": "https://github.com/svcBSV/imprintai-comfyui/releases",
   "issues": "https://github.com/svcBSV/imprintai-comfyui/issues",
@@ -8,7 +8,7 @@
   "registryUrl": "https://registry.comfy.org/publishers/imprintai/nodes/imprintai-provenance",
   "registryLatestVersionAtPreparation": "1.2.0",
   "registryLatestStatusAtPreparation": "NodeVersionStatusFlagged",
-  "registrySubmittedVersion": "1.3.1",
+  "registrySubmittedVersion": "1.3.2",
   "registrySubmittedStatus": "NodeVersionStatusPending",
   "compatibilityMirror": "https://imprintai.link/comfyui/",
   "apiDefault": "https://imprintai.link"

@@ -36,7 +36,7 @@ except ImportError:
     PBKDF2HMAC = None
 
 
-__version__ = "1.3.1"
+__version__ = "1.3.2"
 
 TXID_PATTERN = re.compile(r"^[a-fA-F0-9]{64}$")
 HASH_PATTERN = re.compile(r"^[a-fA-F0-9]{64}$")
@@ -155,20 +155,38 @@ def _resolve_api_key(api_key: str) -> str:
     return os.getenv(name, "").strip()
 
 
-def _api_key_origin(api_url: str) -> str:
-    """The only address an API key may be sent to, or "" if api_url differs.
+def _api_origin(api_url: str) -> str:
+    """The only address the nodes may contact, or "" if api_url differs.
 
     Self-hosted and development users set IMPRINT_API_URL on their own machine.
     """
     allowed = (os.getenv("IMPRINT_API_URL", "").strip() or IMPRINT_TXPASS_ORIGIN).rstrip("/")
     if (api_url or "").strip().rstrip("/").lower() != allowed.lower():
         print(
-            f"[Imprint] Nothing was sent: API keys are only sent to {allowed}, but this "
+            f"[Imprint] Nothing was sent: these nodes only contact {allowed}, but this "
             "workflow's api_url is different. If that server is yours, set "
             "IMPRINT_API_URL to it before starting ComfyUI."
         )
         return ""
     return allowed
+
+
+def _comfy_file_path(path: str) -> str:
+    """Resolve a workflow-supplied path, allowing only ComfyUI's media folders."""
+    try:
+        import folder_paths
+    except ImportError as error:
+        raise OSError("output_file_path only works inside ComfyUI.") from error
+    resolved = os.path.realpath(path)
+    for folder in (
+        folder_paths.get_output_directory(),
+        folder_paths.get_input_directory(),
+        folder_paths.get_temp_directory(),
+    ):
+        root = os.path.realpath(folder)
+        if resolved.startswith(os.path.join(root, "")):
+            return resolved
+    raise OSError("the file must be inside ComfyUI's input, output or temp folder.")
 
 
 def _is_sha256(value: str) -> bool:
@@ -381,7 +399,14 @@ def _contains_protected_prompt_metadata(value: Any) -> bool:
 
 def _resolve_local_prompt_key(key_path: str) -> bytes:
     """Load a portable raw 32-byte local key without ever reporting its contents."""
-    path = (key_path or os.getenv("IMPRINT_PROMPT_KEY_PATH", "")).strip()
+    # Only this machine's settings choose which key file is read.
+    path = os.getenv("IMPRINT_PROMPT_KEY_PATH", "").strip()
+    if (key_path or "").strip() not in ("", path):
+        raise ValueError(
+            "For safety, a workflow cannot choose the key file. Set "
+            "IMPRINT_PROMPT_KEY_PATH before starting ComfyUI and leave "
+            "prompt_encryption_key_path empty."
+        )
     if path:
         try:
             with open(path, "rb") as key_file:
@@ -1395,7 +1420,7 @@ class ImprintLog:
         resolved_output_hash = output_hash.strip().lower()
         if output_file_path.strip():
             try:
-                with open(output_file_path.strip(), "rb") as output_file:
+                with open(_comfy_file_path(output_file_path.strip()), "rb") as output_file:
                     file_hash = hashlib.sha256(output_file.read()).hexdigest()
             except OSError as error:
                 print(f"[Imprint] Error: cannot read output_file_path: {error}")
@@ -1442,7 +1467,7 @@ class ImprintLog:
             )
 
         if txpass is None:
-            api_url = _api_key_origin(api_url)
+            api_url = _api_origin(api_url)
             if not api_url:
                 return ("", False, resolved_output_hash, resolved_canonical_hash, resolved_input_hash)
         
@@ -1815,7 +1840,7 @@ class ImprintExportC2paPng:
             print("[Imprint] Labelled PNG not exported: no API key provided.")
             return ("", False, "")
         if txpass is None:
-            api_url = _api_key_origin(api_url)
+            api_url = _api_origin(api_url)
             if not api_url:
                 return ("", False, "")
 
@@ -1965,14 +1990,18 @@ class ImprintVerify:
     ) -> Tuple[bool, str]:
         """Verify a transaction and return metadata."""
         
-        if not txid or len(txid) != 64:
+        if not txid or not TXID_PATTERN.fullmatch(txid):
             print("[Imprint] Invalid txid format")
+            return (False, "{}")
+        api_url = _api_origin(api_url)
+        if not api_url:
             return (False, "{}")
         
         try:
             response = requests.get(
-                f"{api_url.rstrip('/')}/api/verify/{txid}",
-                timeout=30
+                f"{api_url}/api/verify/{txid}",
+                timeout=30,
+                allow_redirects=False,
             )
             
             result = response.json()

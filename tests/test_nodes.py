@@ -44,7 +44,7 @@ class ComfyNodeContractTests(unittest.TestCase):
         pyproject = tomllib.loads((root / "pyproject.toml").read_text())
         release = json.loads((root / "release.json").read_text())
 
-        self.assertEqual(nodes.__version__, "1.3.1")
+        self.assertEqual(nodes.__version__, "1.3.2")
         self.assertEqual(pyproject["project"]["version"], nodes.__version__)
         self.assertEqual(release["version"], nodes.__version__)
         self.assertEqual(
@@ -52,7 +52,7 @@ class ComfyNodeContractTests(unittest.TestCase):
             release["repository"],
         )
         self.assertEqual(release["registryStatus"], "pending-review")
-        self.assertEqual(release["registrySubmittedVersion"], "1.3.1")
+        self.assertEqual(release["registrySubmittedVersion"], "1.3.2")
         self.assertEqual(
             pyproject["tool"]["comfy"]["PublisherId"],
             "imprintai",
@@ -371,10 +371,15 @@ class ComfyNodeContractTests(unittest.TestCase):
         self.assertFalse(ready)
 
     def test_exact_output_hash_comes_only_from_file_bytes(self):
-        with tempfile.NamedTemporaryFile() as output:
+        with tempfile.TemporaryDirectory() as folder, \
+                tempfile.NamedTemporaryFile(dir=folder) as output:
             output.write(b"exact encoded image bytes")
             output.flush()
-            with patch.object(nodes.requests, "post") as post:
+            comfy = types.ModuleType("folder_paths")
+            for kind in ("output", "input", "temp"):
+                setattr(comfy, f"get_{kind}_directory", lambda: folder)
+            with patch.dict(sys.modules, {"folder_paths": comfy}), \
+                    patch.object(nodes.requests, "post") as post:
                 _, ready, output_hash, _, _ = nodes.ImprintLog().log_metadata(
                     model="SDXL",
                     api_key="",

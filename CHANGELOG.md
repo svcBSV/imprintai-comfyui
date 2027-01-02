@@ -2,6 +2,16 @@
 
 All notable changes use semantic versioning.
 
+## 1.3.2
+
+Security fix for shared workflows, following ComfyUI Registry review.
+
+- `output_file_path` only reads files in ComfyUI's input, output or temp folders
+- The prompt key file is set with `IMPRINT_PROMPT_KEY_PATH` on your machine; a
+  workflow can no longer choose it
+- Imprint - Verify only contacts `https://imprintai.link` (or your own
+  `IMPRINT_API_URL`) and does not follow redirects
+
 ## 1.3.1
 
 Security fix for API-key workflows, including ones shared by other people.
