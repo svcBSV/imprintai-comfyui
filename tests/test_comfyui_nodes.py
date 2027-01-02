@@ -44,7 +44,7 @@ class ComfyNodeContractTests(unittest.TestCase):
         pyproject = tomllib.loads((root / "pyproject.toml").read_text())
         release = json.loads((root / "release.json").read_text())
 
-        self.assertEqual(nodes.__version__, "1.3.1")
+        self.assertEqual(nodes.__version__, "1.3.2")
         self.assertEqual(pyproject["project"]["version"], nodes.__version__)
         self.assertEqual(release["version"], nodes.__version__)
         self.assertEqual(
@@ -52,7 +52,7 @@ class ComfyNodeContractTests(unittest.TestCase):
             release["repository"],
         )
         self.assertEqual(release["registryStatus"], "pending-review")
-        self.assertEqual(release["registrySubmittedVersion"], "1.3.1")
+        self.assertEqual(release["registrySubmittedVersion"], "1.3.2")
         self.assertEqual(
             pyproject["tool"]["comfy"]["PublisherId"],
             "imprintai",
@@ -371,10 +371,15 @@ class ComfyNodeContractTests(unittest.TestCase):
         self.assertFalse(ready)
 
     def test_exact_output_hash_comes_only_from_file_bytes(self):
-        with tempfile.NamedTemporaryFile() as output:
+        with tempfile.TemporaryDirectory() as folder, \
+                tempfile.NamedTemporaryFile(dir=folder) as output:
             output.write(b"exact encoded image bytes")
             output.flush()
-            with patch.object(nodes.requests, "post") as post:
+            comfy = types.ModuleType("folder_paths")
+            for kind in ("output", "input", "temp"):
+                setattr(comfy, f"get_{kind}_directory", lambda: folder)
+            with patch.dict(sys.modules, {"folder_paths": comfy}), \
+                    patch.object(nodes.requests, "post") as post:
                 _, ready, output_hash, _, _ = nodes.ImprintLog().log_metadata(
                     model="SDXL",
                     api_key="",
@@ -828,7 +833,7 @@ class ApiKeySafetyTests(unittest.TestCase):
         env = {**self.ENV, "IMPRINT_API_URL": "http://127.0.0.1:5000"}
         with patch.dict(nodes.os.environ, env, clear=True):
             self.assertEqual(
-                nodes._api_key_origin("http://127.0.0.1:5000/"), "http://127.0.0.1:5000")
+                nodes._api_origin("http://127.0.0.1:5000/"), "http://127.0.0.1:5000")
 
     def test_other_secrets_cannot_be_read(self):
         with patch.dict(nodes.os.environ, self.ENV, clear=True):
@@ -836,6 +841,39 @@ class ApiKeySafetyTests(unittest.TestCase):
                 nodes.ImprintAPIKey().get_key("AWS_SECRET_ACCESS_KEY"), ("",))
             self.assertEqual(
                 nodes._resolve_api_key("imprint-env:AWS_SECRET_ACCESS_KEY"), "")
+
+
+class WorkflowFileSafetyTests(unittest.TestCase):
+    def folders(self, root):
+        stub = types.ModuleType("folder_paths")
+        for kind in ("output", "input", "temp"):
+            (root / kind).mkdir()
+            setattr(stub, f"get_{kind}_directory", lambda kind=kind: str(root / kind))
+        return patch.dict(sys.modules, {"folder_paths": stub})
+
+    def test_only_comfyui_media_folders_are_readable(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            with self.folders(root):
+                (root / "secret").write_text("x")
+                (root / "output" / "a.png").write_text("x")
+                (root / "output" / "link").symlink_to(root / "secret")
+                self.assertTrue(nodes._comfy_file_path(str(root / "output" / "a.png")))
+                for bad in ("secret", "output/../secret", "output/link"):
+                    with self.assertRaises(OSError):
+                        nodes._comfy_file_path(str(root / bad))
+
+    def test_workflow_cannot_choose_the_key_file(self):
+        with patch.dict(nodes.os.environ, {}, clear=True):
+            with self.assertRaisesRegex(ValueError, "cannot choose"):
+                nodes._resolve_local_prompt_key("/etc/passwd")
+
+    def test_verify_only_contacts_imprint(self):
+        with patch.dict(nodes.os.environ, {}, clear=True), \
+                patch.object(nodes.requests, "get") as get:
+            result = nodes.ImprintVerify().verify_txid("a" * 64, "http://127.0.0.1:8188")
+        self.assertEqual(result, (False, "{}"))
+        get.assert_not_called()
 
 
 class TxpassAgentTests(unittest.TestCase):
